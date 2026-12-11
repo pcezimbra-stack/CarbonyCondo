@@ -1,0 +1,6 @@
+{
+  "name": "Condomínio Pedro I e II",
+  "description": "Sistema completo de gestão condominial com controle financeiro, prestação de contas, unidades, avisos, chamados, assembleias online e documentos.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
