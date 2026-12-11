@@ -6,7 +6,7 @@ import type {
   AdminMember,
   CondoState,
   SessionUser,
-  Unit,
+  UnitResident,
 } from '../../types/condo';
 import {
   canManageCondo,
@@ -21,6 +21,7 @@ interface ProfileViewProps {
   user: SessionUser;
   onUpdateUnitContact: (
     unitId: string,
+    residentId: string,
     contact: { whatsapp: string; contactEmail: string }
   ) => void;
   onAddAdminMember: (member: Omit<AdminMember, 'id' | 'createdAt'>) => void;
@@ -41,6 +42,13 @@ export function ProfileView({
   const isAdmin = canManageCondo(user.role);
   const linkedUnit = user.unitId
     ? state.units.find((u) => u.id === user.unitId) || null
+    : null;
+  const linkedResident = linkedUnit
+    ? linkedUnit.residents.find(
+        (r) =>
+          (user.residentId && r.id === user.residentId) ||
+          r.accessEmail.toLowerCase() === user.email.toLowerCase()
+      ) || null
     : null;
 
   const [adminModalOpen, setAdminModalOpen] = useState(false);
@@ -106,7 +114,7 @@ export function ProfileView({
             <div className="py-3 flex justify-between gap-4">
               <dt className="text-slate-500">Vínculo com a unidade</dt>
               <dd className="font-medium text-[#111827]">
-                {linkedUnit ? linkedUnit.residentLink : '—'}
+                {linkedResident ? linkedResident.link : user.residentLink || '—'}
               </dd>
             </div>
           </dl>
@@ -123,12 +131,13 @@ export function ProfileView({
             </p>
           </div>
 
-          {linkedUnit ? (
+          {linkedUnit && linkedResident ? (
             <UnitContactForm
-              key={`${linkedUnit.id}-${linkedUnit.whatsapp}-${linkedUnit.contactEmail}`}
-              unit={linkedUnit}
+              key={`${linkedUnit.id}-${linkedResident.id}-${linkedResident.whatsapp}-${linkedResident.contactEmail}`}
+              unitNumber={linkedUnit.number}
+              resident={linkedResident}
               onSave={(contact) => {
-                onUpdateUnitContact(linkedUnit.id, contact);
+                onUpdateUnitContact(linkedUnit.id, linkedResident.id, contact);
                 onToast('Dados de contato atualizados com sucesso.');
               }}
             />
@@ -180,9 +189,11 @@ export function ProfileView({
 
           <div className="divide-y divide-[#E5E7EB] border border-[#E5E7EB] rounded-xl overflow-hidden">
             {state.adminMembers.map((member) => {
-              const memberUnit = state.units.find(
-                (u) =>
-                  u.accessEmail.toLowerCase() === member.email.toLowerCase()
+              const memberUnit = state.units.find((u) =>
+                (u.residents || []).some(
+                  (r) =>
+                    r.accessEmail.toLowerCase() === member.email.toLowerCase()
+                )
               );
               const isSelf =
                 member.email.toLowerCase() === user.email.toLowerCase();
@@ -281,13 +292,18 @@ export function ProfileView({
 }
 
 interface UnitContactFormProps {
-  unit: Unit;
+  unitNumber: string;
+  resident: UnitResident;
   onSave: (contact: { whatsapp: string; contactEmail: string }) => void;
 }
 
-function UnitContactForm({ unit, onSave }: UnitContactFormProps) {
-  const [whatsapp, setWhatsapp] = useState(unit.whatsapp);
-  const [contactEmail, setContactEmail] = useState(unit.contactEmail);
+function UnitContactForm({
+  unitNumber,
+  resident,
+  onSave,
+}: UnitContactFormProps) {
+  const [whatsapp, setWhatsapp] = useState(resident.whatsapp);
+  const [contactEmail, setContactEmail] = useState(resident.contactEmail);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -337,7 +353,8 @@ function UnitContactForm({ unit, onSave }: UnitContactFormProps) {
 
       <div className="flex items-center justify-between pt-2">
         <p className="text-xs text-slate-400">
-          Alterações refletem diretamente na Unidade {unit.number}.
+          Alterações refletem diretamente no seu cadastro da Unidade{' '}
+          {unitNumber}.
         </p>
         <button
           type="submit"

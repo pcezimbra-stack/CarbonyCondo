@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import type {
   CondoState,
+  MonthlyFee,
   NavSection,
   SessionUser,
   StoredFile,
@@ -25,10 +26,12 @@ import {
   calculateMonthlyFeeStats,
   calculateMonthSummary,
   canManageCondo,
+  formatChargeTitle,
   formatCurrency,
   formatFullDatePtBr,
   formatMonthYear,
   formatShortDate,
+  getUnitPrimaryName,
 } from '../../lib/condoLogic';
 import { uploadFile } from '../../services/storageService';
 import { StatusBadge } from '../StatusBadge';
@@ -61,7 +64,8 @@ export function DashboardView({
 }: DashboardViewProps) {
   const isAdmin = canManageCondo(user.role);
   const receiptInputRef = useRef<HTMLInputElement | null>(null);
-  const [uploadingReceipt, setUploadingReceipt] = useState(false);
+  const targetFeeIdRef = useRef<string | null>(null);
+  const [uploadingFeeId, setUploadingFeeId] = useState<string | null>(null);
 
   const summary = calculateMonthSummary(
     state.openingBalance,
@@ -88,34 +92,53 @@ export function DashboardView({
   const userUnit = user.unitId
     ? state.units.find((u) => u.id === user.unitId)
     : null;
-  const userCurrentFee = user.unitId
-    ? state.monthlyFees.find(
-        (f) => f.unitId === user.unitId && f.month === activeMonth
-      )
-    : null;
+
+  const userUnitCharges = user.unitId
+    ? state.monthlyFees
+        .filter(
+          (f) =>
+            f.unitId === user.unitId &&
+            (f.month === activeMonth || f.status !== 'pago')
+        )
+        .sort((a, b) => {
+          if (a.month === activeMonth && b.month !== activeMonth) return -1;
+          if (b.month === activeMonth && a.month !== activeMonth) return 1;
+          const monthCmp = b.month.localeCompare(a.month);
+          if (monthCmp !== 0) return monthCmp;
+          return (a.chargeType || '').localeCompare(b.chargeType || '');
+        })
+    : [];
 
   const handleReceiptChange = async (
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const file = e.target.files?.[0];
-    if (!file || !userCurrentFee) return;
-    setUploadingReceipt(true);
+    const feeId = targetFeeIdRef.current;
+    if (!file || !feeId) return;
+    setUploadingFeeId(feeId);
     try {
       const { file: stored } = await uploadFile(file, 'comprovantes');
-      onUploadFeeReceipt(userCurrentFee.id, stored);
+      onUploadFeeReceipt(feeId, stored);
       onToast('Comprovante enviado com sucesso para conferência do síndico.');
     } catch (err) {
       onToast(
         err instanceof Error ? err.message : 'Erro ao enviar comprovante.'
       );
     } finally {
-      setUploadingReceipt(false);
+      setUploadingFeeId(null);
+      targetFeeIdRef.current = null;
       e.target.value = '';
     }
   };
 
   if (!isAdmin) {
     // VISÃO MORADOR
+    const totalCurrentMonthCharges = userUnitCharges
+      .filter((f) => f.month === activeMonth)
+      .reduce((sum, f) => sum + f.amount, 0);
+    const hasOverdue = userUnitCharges.some((f) => f.status === 'atrasado');
+    const hasPending = userUnitCharges.some((f) => f.status === 'pendente');
+
     return (
       <div className="space-y-6">
         {/* Header */}
@@ -138,7 +161,7 @@ export function DashboardView({
 
         {/* Top Row: Own Unit Card + Condo Balance Summary */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-          {/* Own Unit Fee Card */}
+          {/* Own Unit Charges Card */}
           <div className="lg:col-span-7 bg-[#0F233A] text-white rounded-2xl p-6 sm:p-7 flex flex-col justify-between">
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -153,91 +176,136 @@ export function DashboardView({
                 {userUnit && (
                   <p className="text-xs text-slate-300 mt-1">
                     Bloco {userUnit.block} · {userUnit.floor}º andar ·{' '}
-                    {userUnit.residentLink}
+                    {user.residentLink || userUnit.residents[0]?.link || 'Morador'}
                   </p>
                 )}
               </div>
-              {userCurrentFee && (
+              {userUnit && userUnitCharges.length > 0 && (
                 <StatusBadge
-                  tone={
-                    userCurrentFee.status === 'pago'
-                      ? 'green'
-                      : userCurrentFee.status === 'atrasado'
-                        ? 'red'
-                        : 'amber'
-                  }
+                  tone={hasOverdue ? 'red' : hasPending ? 'amber' : 'green'}
                 >
-                  {userCurrentFee.status === 'pago'
-                    ? 'Pago'
-                    : userCurrentFee.status === 'atrasado'
-                      ? 'Atrasado'
-                      : 'Pendente'}
+                  {hasOverdue
+                    ? 'Em atraso'
+                    : hasPending
+                      ? 'Cobrança em aberto'
+                      : 'Em dia'}
                 </StatusBadge>
               )}
             </div>
 
-            {userUnit && userCurrentFee ? (
-              <div className="mt-6 pt-5 border-t border-white/15 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-                <div>
-                  <p className="text-xs text-slate-300">
-                    Mensalidade de {formatMonthYear(activeMonth)}
-                  </p>
-                  <p className="font-serif text-3xl sm:text-4xl font-semibold tabular-nums mt-1">
-                    {formatCurrency(userCurrentFee.amount)}
-                  </p>
-                  <p className="text-xs text-slate-300 mt-1 tabular-nums">
-                    Vencimento em {formatShortDate(userCurrentFee.dueDate)}
-                    {userCurrentFee.paidAt
-                      ? ` · Pago em ${formatShortDate(userCurrentFee.paidAt)}`
-                      : ''}
-                  </p>
+            {userUnit && userUnitCharges.length > 0 ? (
+              <div className="mt-5 pt-5 border-t border-white/15 space-y-3">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-xs text-slate-300">
+                    Cobranças da unidade ({userUnitCharges.length})
+                  </span>
+                  <span className="text-xs text-slate-300 tabular-nums">
+                    Total {formatMonthYear(activeMonth)}:{' '}
+                    <strong className="text-white font-semibold">
+                      {formatCurrency(totalCurrentMonthCharges)}
+                    </strong>
+                  </span>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <input
-                    ref={receiptInputRef}
-                    type="file"
-                    accept="image/*,application/pdf"
-                    className="hidden"
-                    onChange={handleReceiptChange}
-                  />
-                  {userCurrentFee.receipt && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        userCurrentFee.receipt &&
-                        onOpenPreview({
-                          title: `Comprovante — Unidade ${userUnit.number}`,
-                          subtitle: formatMonthYear(activeMonth),
-                          file: userCurrentFee.receipt,
-                        })
-                      }
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/12 hover:bg-white/20 text-white text-xs font-medium transition-colors whitespace-nowrap"
+                <input
+                  ref={receiptInputRef}
+                  type="file"
+                  accept="image/*,application/pdf"
+                  className="hidden"
+                  onChange={handleReceiptChange}
+                />
+
+                <div className="space-y-2.5 max-h-[260px] overflow-y-auto pr-1">
+                  {userUnitCharges.map((fee) => (
+                    <div
+                      key={fee.id}
+                      className="rounded-xl bg-white/8 border border-white/12 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
-                      <Paperclip className="w-3.5 h-3.5" />
-                      Ver comprovante
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={uploadingReceipt}
-                    onClick={() => receiptInputRef.current?.click()}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white text-[#0F233A] hover:bg-slate-100 text-xs font-semibold transition-colors whitespace-nowrap"
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    {uploadingReceipt
-                      ? 'Enviando...'
-                      : userCurrentFee.receipt
-                        ? 'Atualizar comprovante'
-                        : 'Enviar comprovante'}
-                  </button>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm font-semibold text-white">
+                            {formatChargeTitle(fee)}
+                          </p>
+                          <StatusBadge
+                            tone={
+                              fee.status === 'pago'
+                                ? 'green'
+                                : fee.status === 'atrasado'
+                                  ? 'red'
+                                  : 'amber'
+                            }
+                          >
+                            {fee.status === 'pago'
+                              ? 'Pago'
+                              : fee.status === 'atrasado'
+                                ? 'Atrasado'
+                                : 'Pendente'}
+                          </StatusBadge>
+                        </div>
+                        <p className="text-xs text-slate-300 mt-1 tabular-nums">
+                          <span className="font-serif text-base font-semibold text-white mr-2">
+                            {formatCurrency(fee.amount)}
+                          </span>
+                          {formatMonthYear(fee.month)} · Venc.{' '}
+                          {formatShortDate(fee.dueDate)}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {fee.receipt && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              fee.receipt &&
+                              onOpenPreview({
+                                title: `Comprovante — Unidade ${userUnit.number}`,
+                                subtitle: `${formatChargeTitle(fee)} · ${formatMonthYear(fee.month)}`,
+                                file: fee.receipt,
+                              })
+                            }
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/12 hover:bg-white/20 text-white text-xs font-medium transition-colors whitespace-nowrap"
+                          >
+                            <Paperclip className="w-3.5 h-3.5" />
+                            Comprovante
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={uploadingFeeId === fee.id}
+                          onClick={() => {
+                            targetFeeIdRef.current = fee.id;
+                            receiptInputRef.current?.click();
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-[#0F233A] hover:bg-slate-100 text-xs font-semibold transition-colors whitespace-nowrap"
+                        >
+                          <Upload className="w-3.5 h-3.5" />
+                          {uploadingFeeId === fee.id
+                            ? 'Enviando...'
+                            : fee.receipt
+                              ? 'Atualizar'
+                              : 'Enviar comprovante'}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
             ) : (
               <div className="mt-6 pt-5 border-t border-white/15 text-sm text-slate-300">
-                Peça ao síndico para vincular seu e-mail{' '}
-                <span className="font-semibold text-white">{user.email}</span> à
-                sua unidade na tela de Unidades.
+                {userUnit ? (
+                  <>
+                    Nenhuma cobrança registrada para a Unidade {userUnit.number}{' '}
+                    em {formatMonthYear(activeMonth)}.
+                  </>
+                ) : (
+                  <>
+                    Peça ao síndico para vincular seu e-mail{' '}
+                    <span className="font-semibold text-white">
+                      {user.email}
+                    </span>{' '}
+                    à sua unidade na tela de Unidades.
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -412,11 +480,20 @@ export function DashboardView({
   }
 
   // VISÃO SÍNDICO / SUPORTE
-  const monthFeesByUnit = new Map(
-    state.monthlyFees
-      .filter((f) => f.month === activeMonth)
-      .map((f) => [f.unitId, f])
-  );
+  const monthCondoFeeByUnit = new Map<string, MonthlyFee>();
+  const extraChargesCountByUnit = new Map<string, number>();
+
+  for (const fee of state.monthlyFees) {
+    if (fee.month !== activeMonth) continue;
+    if ((fee.chargeType || 'Taxa condominial') === 'Taxa condominial') {
+      monthCondoFeeByUnit.set(fee.unitId, fee);
+    } else {
+      extraChargesCountByUnit.set(
+        fee.unitId,
+        (extraChargesCountByUnit.get(fee.unitId) || 0) + 1
+      );
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -580,7 +657,8 @@ export function DashboardView({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
           {state.units.map((unit) => {
-            const fee = monthFeesByUnit.get(unit.id);
+            const fee = monthCondoFeeByUnit.get(unit.id);
+            const extraCount = extraChargesCountByUnit.get(unit.id) || 0;
             const status = fee?.status || 'pendente';
             const tone =
               status === 'pago'
@@ -603,11 +681,18 @@ export function DashboardView({
                 className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-[#E5E7EB] hover:border-[#0F233A]/40 hover:bg-[#F8F9FA] text-left transition-colors"
               >
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold text-[#0F233A] tabular-nums">
-                    {unit.number}
-                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <p className="text-sm font-semibold text-[#0F233A] tabular-nums">
+                      {unit.number}
+                    </p>
+                    {extraCount > 0 && (
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                        +{extraCount} extra
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-slate-500 truncate mt-0.5">
-                    {unit.residentName || 'Sem morador cadastrado'}
+                    {getUnitPrimaryName(unit)}
                   </p>
                 </div>
                 <StatusBadge tone={tone}>{statusLabel}</StatusBadge>

@@ -227,7 +227,7 @@ export function AppShell() {
         };
       }),
     }));
-    showToast('Situação da mensalidade atualizada.');
+    showToast('Situação da cobrança atualizada.');
   };
 
   const handleUploadFeeReceipt = (feeId: string, file: StoredFile) => {
@@ -235,6 +235,26 @@ export function AppShell() {
       ...prev,
       monthlyFees: prev.monthlyFees.map((f) =>
         f.id === feeId ? { ...f, receipt: file } : f
+      ),
+    }));
+  };
+
+  const handleUpdateBudgetItem = (
+    year: number,
+    itemId: string,
+    monthlyPlanned: number
+  ) => {
+    updateState((prev) => ({
+      ...prev,
+      annualBudgets: prev.annualBudgets.map((budget) =>
+        budget.year !== year
+          ? budget
+          : {
+              ...budget,
+              items: budget.items.map((item) =>
+                item.id === itemId ? { ...item, monthlyPlanned } : item
+              ),
+            }
       ),
     }));
   };
@@ -248,6 +268,7 @@ export function AppShell() {
 
   const handleUpdateUnitContact = (
     unitId: string,
+    residentId: string,
     contact: { whatsapp: string; contactEmail: string }
   ) => {
     updateState((prev) => ({
@@ -256,8 +277,15 @@ export function AppShell() {
         u.id === unitId
           ? {
               ...u,
-              whatsapp: contact.whatsapp,
-              contactEmail: contact.contactEmail,
+              residents: (u.residents || []).map((r) =>
+                r.id === residentId
+                  ? {
+                      ...r,
+                      whatsapp: contact.whatsapp,
+                      contactEmail: contact.contactEmail,
+                    }
+                  : r
+              ),
             }
           : u
       ),
@@ -560,6 +588,7 @@ export function AppShell() {
                     onToggleFeeStatus={handleToggleFeeStatus}
                     onDeleteTransaction={handleDeleteTransaction}
                     onToggleTransactionStatus={handleToggleTransactionStatus}
+                    onUpdateBudgetItem={handleUpdateBudgetItem}
                     onOpenPreview={setPreviewTarget}
                     onOpenPrintableSummary={() => {
                       setActiveSection('prestacao');

@@ -1,4 +1,4 @@
-import type { CondoState } from '../types/condo';
+import type { AnnualBudget, CondoState } from '../types/condo';
 
 export const DEFAULT_ACTIVE_MONTH = '2026-12';
 
@@ -23,7 +23,6 @@ export const TEST_USERS = [
   },
 ] as const;
 
-// Minimal inline SVG data URL for a realistic sample maintenance photo (no external URL dependency)
 const SAMPLE_TICKET_PHOTO_SVG = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="520" viewBox="0 0 800 520">
     <rect width="800" height="520" fill="#E9EDF2"/>
@@ -58,9 +57,134 @@ const SAMPLE_RECEIPT_SVG = `data:image/svg+xml;charset=utf-8,${encodeURIComponen
   </svg>`
 )}`;
 
+export function createDefaultAnnualBudgets(): AnnualBudget[] {
+  return [
+    {
+      year: 2026,
+      items: [
+        // Receitas previstas 2026
+        {
+          id: 'b-2026-rec-condo',
+          type: 'receita',
+          category: 'Taxa condominial',
+          monthlyPlanned: 6600,
+        },
+        {
+          id: 'b-2026-rec-reserva',
+          type: 'receita',
+          category: 'Fundo de reserva',
+          monthlyPlanned: 300,
+        },
+        {
+          id: 'b-2026-rec-outros',
+          type: 'receita',
+          category: 'Outros',
+          monthlyPlanned: 150,
+        },
+        // Despesas previstas 2026 (calibradas para que o comparativo já exiba verde, amarelo e vermelho realistas)
+        {
+          id: 'b-2026-desp-luz',
+          type: 'despesa',
+          category: 'Luz',
+          monthlyPlanned: 160, // Anual 1.920 vs Realizado 1.625,90 (~84.7%) -> ajuste para ~88% ou realista
+        },
+        {
+          id: 'b-2026-desp-agua',
+          type: 'despesa',
+          category: 'Água',
+          monthlyPlanned: 105, // Anual 1.260 vs Realizado 1.130 (~89.7% -> âmbar!)
+        },
+        {
+          id: 'b-2026-desp-manut',
+          type: 'despesa',
+          category: 'Manutenção',
+          monthlyPlanned: 140, // Anual 1.680 vs Realizado 1.800 (~107.1% -> vermelho!)
+        },
+        {
+          id: 'b-2026-desp-folha',
+          type: 'despesa',
+          category: 'Folha de pagamento',
+          monthlyPlanned: 350, // Anual 4.200 vs Realizado 3.300 (~78.6% -> verde!)
+        },
+        {
+          id: 'b-2026-desp-limpeza',
+          type: 'despesa',
+          category: 'Limpeza',
+          monthlyPlanned: 120, // Anual 1.440 vs Realizado 540 (~37.5% -> verde!)
+        },
+        {
+          id: 'b-2026-desp-outros',
+          type: 'despesa',
+          category: 'Outros',
+          monthlyPlanned: 80, // Anual 960 vs Realizado 284,50 (~29.6% -> verde!)
+        },
+      ],
+    },
+    {
+      year: 2027,
+      items: [
+        {
+          id: 'b-2027-rec-condo',
+          type: 'receita',
+          category: 'Taxa condominial',
+          monthlyPlanned: 6600,
+        },
+        {
+          id: 'b-2027-rec-reserva',
+          type: 'receita',
+          category: 'Fundo de reserva',
+          monthlyPlanned: 360,
+        },
+        {
+          id: 'b-2027-rec-outros',
+          type: 'receita',
+          category: 'Outros',
+          monthlyPlanned: 150,
+        },
+        {
+          id: 'b-2027-desp-luz',
+          type: 'despesa',
+          category: 'Luz',
+          monthlyPlanned: 880,
+        },
+        {
+          id: 'b-2027-desp-agua',
+          type: 'despesa',
+          category: 'Água',
+          monthlyPlanned: 620,
+        },
+        {
+          id: 'b-2027-desp-manut',
+          type: 'despesa',
+          category: 'Manutenção',
+          monthlyPlanned: 950,
+        },
+        {
+          id: 'b-2027-desp-folha',
+          type: 'despesa',
+          category: 'Folha de pagamento',
+          monthlyPlanned: 1750,
+        },
+        {
+          id: 'b-2027-desp-limpeza',
+          type: 'despesa',
+          category: 'Limpeza',
+          monthlyPlanned: 350,
+        },
+        {
+          id: 'b-2027-desp-outros',
+          type: 'despesa',
+          category: 'Outros',
+          monthlyPlanned: 300,
+        },
+      ],
+    },
+  ];
+}
+
 export function createInitialSeedState(): CondoState {
   return {
-    version: 1,
+    version: 2,
     openingBalance: 14250.0,
     adminMembers: [
       {
@@ -102,11 +226,16 @@ export function createInitialSeedState(): CondoState {
         number: '101-A',
         block: 'A',
         floor: 1,
-        residentName: 'Marcelo Henrique Silveira',
-        residentLink: 'Proprietário',
-        whatsapp: '(27) 99812-4401',
-        contactEmail: 'marcelo.silveira@email.com',
-        accessEmail: 'marcelo.silveira@email.com',
+        residents: [
+          {
+            id: 'res-101a-1',
+            name: 'Marcelo Henrique Silveira',
+            link: 'Proprietário',
+            whatsapp: '(27) 99812-4401',
+            contactEmail: 'marcelo.silveira@email.com',
+            accessEmail: 'marcelo.silveira@email.com',
+          },
+        ],
         notes: 'Prefere receber boletos por WhatsApp.',
       },
       {
@@ -114,11 +243,24 @@ export function createInitialSeedState(): CondoState {
         number: '102-A',
         block: 'A',
         floor: 1,
-        residentName: 'Beatriz Alencar Mendes',
-        residentLink: 'Inquilino',
-        whatsapp: '(27) 99744-1102',
-        contactEmail: 'beatriz.mendes@email.com',
-        accessEmail: 'beatriz.mendes@email.com',
+        residents: [
+          {
+            id: 'res-102a-1',
+            name: 'Roberto Alencar',
+            link: 'Proprietário',
+            whatsapp: '(27) 99801-1020',
+            contactEmail: 'roberto.alencar@email.com',
+            accessEmail: 'roberto.alencar@email.com',
+          },
+          {
+            id: 'res-102a-2',
+            name: 'Beatriz Alencar Mendes',
+            link: 'Inquilino',
+            whatsapp: '(27) 99744-1102',
+            contactEmail: 'beatriz.mendes@email.com',
+            accessEmail: 'beatriz.mendes@email.com',
+          },
+        ],
         notes: 'Contrato de locação vigente até 08/2027.',
       },
       {
@@ -126,11 +268,16 @@ export function createInitialSeedState(): CondoState {
         number: '201-A',
         block: 'A',
         floor: 2,
-        residentName: 'Eduardo Vasconcelos',
-        residentLink: 'Proprietário',
-        whatsapp: '(27) 99901-2201',
-        contactEmail: 'eduardo.vasconcelos@email.com',
-        accessEmail: 'eduardo.vasconcelos@email.com',
+        residents: [
+          {
+            id: 'res-201a-1',
+            name: 'Eduardo Vasconcelos',
+            link: 'Proprietário',
+            whatsapp: '(27) 99901-2201',
+            contactEmail: 'eduardo.vasconcelos@email.com',
+            accessEmail: 'eduardo.vasconcelos@email.com',
+          },
+        ],
         notes: 'Vaga coberta nº 03.',
       },
       {
@@ -138,11 +285,16 @@ export function createInitialSeedState(): CondoState {
         number: '202-A',
         block: 'A',
         floor: 2,
-        residentName: 'Renata Oliveira Costa',
-        residentLink: 'Proprietário',
-        whatsapp: '(27) 99833-7720',
-        contactEmail: 'renata.costa@email.com',
-        accessEmail: '',
+        residents: [
+          {
+            id: 'res-202a-1',
+            name: 'Renata Oliveira Costa',
+            link: 'Proprietário',
+            whatsapp: '(27) 99833-7720',
+            contactEmail: 'renata.costa@email.com',
+            accessEmail: '',
+          },
+        ],
         notes: 'Aguardando cadastro de e-mail de acesso.',
       },
       {
@@ -150,11 +302,16 @@ export function createInitialSeedState(): CondoState {
         number: '301-A',
         block: 'A',
         floor: 3,
-        residentName: 'Gustavo Nogueira Lima',
-        residentLink: 'Inquilino',
-        whatsapp: '(27) 99610-3301',
-        contactEmail: 'gustavo.lima@email.com',
-        accessEmail: 'gustavo.lima@email.com',
+        residents: [
+          {
+            id: 'res-301a-1',
+            name: 'Gustavo Nogueira Lima',
+            link: 'Inquilino',
+            whatsapp: '(27) 99610-3301',
+            contactEmail: 'gustavo.lima@email.com',
+            accessEmail: 'gustavo.lima@email.com',
+          },
+        ],
         notes: 'Possui pet de pequeno porte cadastrado.',
       },
       {
@@ -162,11 +319,24 @@ export function createInitialSeedState(): CondoState {
         number: '302-A',
         block: 'A',
         floor: 3,
-        residentName: 'Poliana P Freesz',
-        residentLink: 'Proprietário',
-        whatsapp: '(27) 99924-8832',
-        contactEmail: 'poliana.freesz@email.com',
-        accessEmail: 'poliana.freesz@email.com',
+        residents: [
+          {
+            id: 'res-302a-1',
+            name: 'Poliana P Freesz',
+            link: 'Proprietário',
+            whatsapp: '(27) 99924-8832',
+            contactEmail: 'poliana.freesz@email.com',
+            accessEmail: 'poliana.freesz@email.com',
+          },
+          {
+            id: 'res-302a-2',
+            name: 'Lucas Freesz',
+            link: 'Morador',
+            whatsapp: '(27) 99924-8833',
+            contactEmail: 'lucas.freesz@email.com',
+            accessEmail: 'lucas.freesz@email.com',
+          },
+        ],
         notes: 'Membro do conselho fiscal.',
       },
       // Bloco B
@@ -175,11 +345,16 @@ export function createInitialSeedState(): CondoState {
         number: '101-B',
         block: 'B',
         floor: 1,
-        residentName: 'Ricardo Tavares Filho',
-        residentLink: 'Proprietário',
-        whatsapp: '(27) 99877-5501',
-        contactEmail: 'ricardo.tavares@email.com',
-        accessEmail: 'ricardo.tavares@email.com',
+        residents: [
+          {
+            id: 'res-101b-1',
+            name: 'Ricardo Tavares Filho',
+            link: 'Proprietário',
+            whatsapp: '(27) 99877-5501',
+            contactEmail: 'ricardo.tavares@email.com',
+            accessEmail: 'ricardo.tavares@email.com',
+          },
+        ],
         notes: '',
       },
       {
@@ -187,11 +362,16 @@ export function createInitialSeedState(): CondoState {
         number: '102-B',
         block: 'B',
         floor: 1,
-        residentName: 'Camila Duarte Ribeiro',
-        residentLink: 'Proprietário',
-        whatsapp: '(27) 99712-9090',
-        contactEmail: 'camila.ribeiro@email.com',
-        accessEmail: 'camila.ribeiro@email.com',
+        residents: [
+          {
+            id: 'res-102b-1',
+            name: 'Camila Duarte Ribeiro',
+            link: 'Proprietário',
+            whatsapp: '(27) 99712-9090',
+            contactEmail: 'camila.ribeiro@email.com',
+            accessEmail: 'camila.ribeiro@email.com',
+          },
+        ],
         notes: '',
       },
       {
@@ -199,11 +379,16 @@ export function createInitialSeedState(): CondoState {
         number: '201-B',
         block: 'B',
         floor: 2,
-        residentName: 'Thiago Martins Rocha',
-        residentLink: 'Inquilino',
-        whatsapp: '(27) 99655-4120',
-        contactEmail: 'thiago.rocha@email.com',
-        accessEmail: '',
+        residents: [
+          {
+            id: 'res-201b-1',
+            name: 'Thiago Martins Rocha',
+            link: 'Inquilino',
+            whatsapp: '(27) 99655-4120',
+            contactEmail: 'thiago.rocha@email.com',
+            accessEmail: '',
+          },
+        ],
         notes: 'Proprietário reside em outra cidade.',
       },
       {
@@ -211,11 +396,7 @@ export function createInitialSeedState(): CondoState {
         number: '202-B',
         block: 'B',
         floor: 2,
-        residentName: '',
-        residentLink: 'Proprietário',
-        whatsapp: '',
-        contactEmail: '',
-        accessEmail: '',
+        residents: [],
         notes: 'Unidade desocupada temporariamente para reforma interna.',
       },
       {
@@ -223,11 +404,16 @@ export function createInitialSeedState(): CondoState {
         number: '301-B',
         block: 'B',
         floor: 3,
-        residentName: 'Luciana Ferreira Campos',
-        residentLink: 'Proprietário',
-        whatsapp: '(27) 99945-6612',
-        contactEmail: 'luciana.campos@email.com',
-        accessEmail: 'luciana.campos@email.com',
+        residents: [
+          {
+            id: 'res-301b-1',
+            name: 'Luciana Ferreira Campos',
+            link: 'Proprietário',
+            whatsapp: '(27) 99945-6612',
+            contactEmail: 'luciana.campos@email.com',
+            accessEmail: 'luciana.campos@email.com',
+          },
+        ],
         notes: '',
       },
       {
@@ -235,11 +421,16 @@ export function createInitialSeedState(): CondoState {
         number: '302-B',
         block: 'B',
         floor: 3,
-        residentName: 'Suporte Técnico',
-        residentLink: 'Proprietário',
-        whatsapp: '(27) 99900-0302',
-        contactEmail: 'suporte@pedro1e2.com.br',
-        accessEmail: 'suporte@pedro1e2.com.br',
+        residents: [
+          {
+            id: 'res-302b-1',
+            name: 'Suporte Técnico',
+            link: 'Proprietário',
+            whatsapp: '(27) 99900-0302',
+            contactEmail: 'suporte@pedro1e2.com.br',
+            accessEmail: 'suporte@pedro1e2.com.br',
+          },
+        ],
         notes: 'Conta técnica vinculada à unidade 302-B.',
       },
     ],
@@ -262,6 +453,10 @@ export function createInitialSeedState(): CondoState {
         id: `fee-2026-11-${unitId}`,
         unitId,
         month: '2026-11',
+        chargeType: 'Taxa condominial' as const,
+        description: 'Taxa condominial',
+        installmentNumber: 1,
+        installmentTotal: 1,
         amount: 550,
         dueDate: '2026-11-10',
         status: 'pago' as const,
@@ -273,6 +468,10 @@ export function createInitialSeedState(): CondoState {
         id: 'fee-2026-12-101-A',
         unitId: '101-A',
         month: '2026-12',
+        chargeType: 'Taxa condominial',
+        description: 'Taxa condominial',
+        installmentNumber: 1,
+        installmentTotal: 1,
         amount: 550,
         dueDate: '2026-12-10',
         status: 'pago',
@@ -282,6 +481,10 @@ export function createInitialSeedState(): CondoState {
         id: 'fee-2026-12-102-A',
         unitId: '102-A',
         month: '2026-12',
+        chargeType: 'Taxa condominial',
+        description: 'Taxa condominial',
+        installmentNumber: 1,
+        installmentTotal: 1,
         amount: 550,
         dueDate: '2026-12-15',
         status: 'pendente',
@@ -290,6 +493,10 @@ export function createInitialSeedState(): CondoState {
         id: 'fee-2026-12-201-A',
         unitId: '201-A',
         month: '2026-12',
+        chargeType: 'Taxa condominial',
+        description: 'Taxa condominial',
+        installmentNumber: 1,
+        installmentTotal: 1,
         amount: 550,
         dueDate: '2026-12-10',
         status: 'pago',
@@ -299,6 +506,10 @@ export function createInitialSeedState(): CondoState {
         id: 'fee-2026-12-202-A',
         unitId: '202-A',
         month: '2026-12',
+        chargeType: 'Taxa condominial',
+        description: 'Taxa condominial',
+        installmentNumber: 1,
+        installmentTotal: 1,
         amount: 550,
         dueDate: '2026-12-05',
         status: 'atrasado',
@@ -307,6 +518,10 @@ export function createInitialSeedState(): CondoState {
         id: 'fee-2026-12-301-A',
         unitId: '301-A',
         month: '2026-12',
+        chargeType: 'Taxa condominial',
+        description: 'Taxa condominial',
+        installmentNumber: 1,
+        installmentTotal: 1,
         amount: 550,
         dueDate: '2026-12-10',
         status: 'pago',
@@ -316,6 +531,10 @@ export function createInitialSeedState(): CondoState {
         id: 'fee-2026-12-302-A',
         unitId: '302-A',
         month: '2026-12',
+        chargeType: 'Taxa condominial',
+        description: 'Taxa condominial',
+        installmentNumber: 1,
+        installmentTotal: 1,
         amount: 550,
         dueDate: '2026-12-10',
         status: 'pago',
@@ -333,6 +552,10 @@ export function createInitialSeedState(): CondoState {
         id: 'fee-2026-12-101-B',
         unitId: '101-B',
         month: '2026-12',
+        chargeType: 'Taxa condominial',
+        description: 'Taxa condominial',
+        installmentNumber: 1,
+        installmentTotal: 1,
         amount: 550,
         dueDate: '2026-12-10',
         status: 'pago',
@@ -342,6 +565,10 @@ export function createInitialSeedState(): CondoState {
         id: 'fee-2026-12-102-B',
         unitId: '102-B',
         month: '2026-12',
+        chargeType: 'Taxa condominial',
+        description: 'Taxa condominial',
+        installmentNumber: 1,
+        installmentTotal: 1,
         amount: 550,
         dueDate: '2026-12-10',
         status: 'pago',
@@ -351,6 +578,10 @@ export function createInitialSeedState(): CondoState {
         id: 'fee-2026-12-201-B',
         unitId: '201-B',
         month: '2026-12',
+        chargeType: 'Taxa condominial',
+        description: 'Taxa condominial',
+        installmentNumber: 1,
+        installmentTotal: 1,
         amount: 550,
         dueDate: '2026-12-05',
         status: 'atrasado',
@@ -359,6 +590,10 @@ export function createInitialSeedState(): CondoState {
         id: 'fee-2026-12-202-B',
         unitId: '202-B',
         month: '2026-12',
+        chargeType: 'Taxa condominial',
+        description: 'Taxa condominial',
+        installmentNumber: 1,
+        installmentTotal: 1,
         amount: 550,
         dueDate: '2026-12-15',
         status: 'pendente',
@@ -367,6 +602,10 @@ export function createInitialSeedState(): CondoState {
         id: 'fee-2026-12-301-B',
         unitId: '301-B',
         month: '2026-12',
+        chargeType: 'Taxa condominial',
+        description: 'Taxa condominial',
+        installmentNumber: 1,
+        installmentTotal: 1,
         amount: 550,
         dueDate: '2026-12-10',
         status: 'pago',
@@ -376,6 +615,10 @@ export function createInitialSeedState(): CondoState {
         id: 'fee-2026-12-302-B',
         unitId: '302-B',
         month: '2026-12',
+        chargeType: 'Taxa condominial',
+        description: 'Taxa condominial',
+        installmentNumber: 1,
+        installmentTotal: 1,
         amount: 550,
         dueDate: '2026-12-10',
         status: 'pago',
@@ -408,7 +651,7 @@ export function createInitialSeedState(): CondoState {
         id: 'tx-2026-11-3',
         type: 'despesa',
         category: 'Folha de pagamento',
-        description: 'Serviço terceirizado de limpeza e zeladoria',
+        description: 'Serviço terceirizado de zeladoria',
         amount: 1650.0,
         date: '2026-11-05',
         month: '2026-11',
@@ -421,6 +664,16 @@ export function createInitialSeedState(): CondoState {
         description: 'Revisão preventiva do portão automático da garagem',
         amount: 620.0,
         date: '2026-11-19',
+        month: '2026-11',
+        status: 'efetivado',
+      },
+      {
+        id: 'tx-2026-11-5',
+        type: 'despesa',
+        category: 'Limpeza',
+        description: 'Higienização das garagens e escadarias — Nov/2026',
+        amount: 540.0,
+        date: '2026-11-22',
         month: '2026-11',
         status: 'efetivado',
       },
@@ -480,7 +733,7 @@ export function createInitialSeedState(): CondoState {
       {
         id: 'tx-2026-12-6',
         type: 'receita',
-        category: 'Fundo de Reserva',
+        category: 'Fundo de reserva',
         description: 'Rendimento aplicação CDB Fundo de Reserva',
         amount: 215.4,
         date: '2026-12-03',
@@ -501,7 +754,7 @@ export function createInitialSeedState(): CondoState {
       {
         id: 'tx-2026-12-8',
         type: 'receita',
-        category: 'Taxa Extra',
+        category: 'Taxa extra',
         description: 'Reembolso de controle remoto adicional — Unidade 101-A',
         amount: 85.0,
         date: '2026-12-14',
@@ -510,6 +763,7 @@ export function createInitialSeedState(): CondoState {
         unitId: '101-A',
       },
     ],
+    annualBudgets: createDefaultAnnualBudgets(),
     notices: [
       {
         id: 'not-1',
@@ -589,7 +843,7 @@ export function createInitialSeedState(): CondoState {
         id: 'asm-2026-12',
         condoName: 'Condomínio Pedro I e II',
         title: 'Assembleia Geral Ordinária — Previsão Orçamentária 2027',
-        zoomUrl: 'https://zoom.us/j/94827163540',
+        jitsiRoomName: 'CondominioPedroIeII-2026-AGO7',
         dateTime: '2026-12-18T19:30',
         status: 'em_andamento',
         agendaItems: [
@@ -665,7 +919,7 @@ export function createInitialSeedState(): CondoState {
           },
         ],
         notifyByEmail: true,
-        notifiedCount: 11,
+        notifiedCount: 13,
         createdBy: 'Fábio Carbony',
         createdAt: '2026-12-05',
       },

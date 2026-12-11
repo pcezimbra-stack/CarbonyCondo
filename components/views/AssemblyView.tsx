@@ -6,8 +6,11 @@ import {
   ExternalLink,
   FileCheck2,
   FileText,
+  Info,
+  Lock,
   Plus,
   Printer,
+  RefreshCw,
   Trash2,
   UserCheck,
   Users,
@@ -27,7 +30,12 @@ import {
   castVotePure,
   formatDateTimePtBr,
   generateAssemblyMinutesText,
+  generateJitsiRoomName,
+  getJitsiMeetUrl,
+  getUnitResidentEmails,
+  JITSI_MEET_DOMAIN,
   registerAttendancePure,
+  sanitizeJitsiRoomName,
   tallyAgendaVotes,
 } from '../../lib/condoLogic';
 import { dataService } from '../../services/dataService';
@@ -42,6 +50,12 @@ interface AssemblyViewProps {
   onPublishDocument: (doc: Omit<CondoDocument, 'id'>) => void;
   onToast: (message: string) => void;
 }
+
+const VOTE_LABELS: Record<VoteChoice, string> = {
+  a_favor: 'A favor',
+  contra: 'Contra',
+  abstencao: 'Abstenção',
+};
 
 export function AssemblyView({
   state,
@@ -60,7 +74,9 @@ export function AssemblyView({
   // Create form state
   const [condoName, setCondoName] = useState('Condomínio Pedro I e II');
   const [title, setTitle] = useState('');
-  const [zoomUrl, setZoomUrl] = useState('https://zoom.us/j/');
+  const [jitsiRoomName, setJitsiRoomName] = useState(() =>
+    generateJitsiRoomName(2026)
+  );
   const [dateTime, setDateTime] = useState('2026-12-22T19:30');
   const [notifyByEmail, setNotifyByEmail] = useState(true);
   const [agendaDrafts, setAgendaDrafts] = useState<
@@ -105,10 +121,15 @@ export function AssemblyView({
       setFormError('Informe o título da assembleia.');
       return;
     }
-    if (!zoomUrl.trim() || !zoomUrl.startsWith('http')) {
-      setFormError('Informe um link válido da reunião no Zoom (https://...).');
+
+    const safeRoom = sanitizeJitsiRoomName(jitsiRoomName);
+    if (!safeRoom || safeRoom.length < 4) {
+      setFormError(
+        'Informe um nome de sala Jitsi válido (letras, números e hífen, mínimo 4 caracteres).'
+      );
       return;
     }
+
     if (!dateTime) {
       setFormError('Informe a data e o horário da assembleia.');
       return;
@@ -127,21 +148,17 @@ export function AssemblyView({
       return;
     }
 
+    const meetingUrl = getJitsiMeetUrl(safeRoom);
+
     setSubmitting(true);
     try {
       let notifiedCount = 0;
       if (notifyByEmail) {
-        const recipients = Array.from(
-          new Set(
-            state.units
-              .flatMap((u) => [u.contactEmail, u.accessEmail])
-              .filter(Boolean)
-          )
-        );
+        const recipients = getUnitResidentEmails(state.units);
         const res = await dataService.sendAssemblyNotificationEmail({
           assemblyTitle: title.trim(),
           dateTime,
-          zoomUrl: zoomUrl.trim(),
+          meetingUrl,
           recipients,
         });
         notifiedCount = res.sentCount;
@@ -151,7 +168,7 @@ export function AssemblyView({
         id: `asm-${Date.now()}`,
         condoName: condoName.trim() || 'Condomínio Pedro I e II',
         title: title.trim(),
-        zoomUrl: zoomUrl.trim(),
+        jitsiRoomName: safeRoom,
         dateTime,
         status: 'agendada',
         agendaItems: validItems,
@@ -167,7 +184,10 @@ export function AssemblyView({
       setSelectedId(newAssembly.id);
       setShowCreateForm(false);
       setTitle('');
-      setAgendaDrafts([{ id: `draft-${Date.now()}`, title: '', description: '' }]);
+      setJitsiRoomName(generateJitsiRoomName(2026));
+      setAgendaDrafts([
+        { id: `draft-${Date.now()}`, title: '', description: '' },
+      ]);
       onToast(
         notifyByEmail
           ? `Assembleia convocada! Notificação simulada enviada para ${notifiedCount} e-mail(s) de moradores.`
@@ -207,7 +227,7 @@ export function AssemblyView({
       return;
     }
     onUpdateAssembly(res.assembly);
-    onToast(`Voto registrado para a unidade ${user.unitNumber}.`);
+    onToast(`Voto registrado para a Unidade ${user.unitNumber}.`);
   };
 
   const handleChangeStatus = (status: AssemblyStatus) => {
@@ -265,12 +285,16 @@ export function AssemblyView({
       )
     : false;
 
+  const selectedMeetingUrl = selectedAssembly
+    ? getJitsiMeetUrl(selectedAssembly.jitsiRoomName)
+    : '';
+
   return (
     <div className="space-y-6">
       <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 no-print">
         <div>
           <p className="text-xs font-medium text-slate-500">
-            Deliberações Online · Presença e Votação por Unidade
+            Videoconferência Jitsi Meet · Presença e Votação (1 voto por unidade)
           </p>
           <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#0F233A] mt-1">
             Assembleia Online
@@ -297,7 +321,8 @@ export function AssemblyView({
               Convocar assembleia
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Preencha os dados da reunião no Zoom e os itens de pauta votáveis.
+              Uma sala única do Jitsi Meet é gerada automaticamente e integrada
+              à tela da assembleia.
             </p>
           </div>
 
@@ -356,19 +381,41 @@ export function AssemblyView({
 
               <div>
                 <label
-                  htmlFor="asm-zoom"
+                  htmlFor="asm-jitsi-room"
                   className="block text-xs font-medium text-slate-700 mb-1.5"
                 >
-                  Link da reunião no Zoom
+                  Nome da sala Jitsi Meet
                 </label>
-                <input
-                  id="asm-zoom"
-                  type="url"
-                  value={zoomUrl}
-                  onChange={(e) => setZoomUrl(e.target.value)}
-                  placeholder="https://zoom.us/j/1234567890"
-                  className="w-full rounded-xl border border-[#E5E7EB] px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F233A]/20"
-                />
+                <div className="flex items-center gap-2">
+                  <input
+                    id="asm-jitsi-room"
+                    type="text"
+                    value={jitsiRoomName}
+                    onChange={(e) => setJitsiRoomName(e.target.value)}
+                    placeholder="CondominioPedroIeII-2026-ABCD"
+                    className="flex-1 rounded-xl border border-[#E5E7EB] px-3.5 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#0F233A]/20"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setJitsiRoomName(
+                        generateJitsiRoomName(
+                          Number(dateTime.slice(0, 4)) || 2026
+                        )
+                      )
+                    }
+                    title="Gerar novo código de sala"
+                    aria-label="Gerar novo código de sala Jitsi"
+                    className="p-2.5 rounded-xl border border-[#E5E7EB] bg-[#F8F9FA] text-slate-600 hover:text-[#0F233A] hover:bg-slate-100 transition-colors shrink-0"
+                  >
+                    <RefreshCw className="w-4 h-4" />
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1 truncate">
+                  Sala: https://{JITSI_MEET_DOMAIN}/
+                  {sanitizeJitsiRoomName(jitsiRoomName) ||
+                    'CondominioPedroIeII'}
+                </p>
               </div>
             </div>
 
@@ -545,7 +592,7 @@ export function AssemblyView({
         {/* Right: Selected Assembly Detail */}
         {selectedAssembly && (
           <div className="xl:col-span-8 space-y-5">
-            {/* Hero Assembly Card */}
+            {/* Hero Assembly Card + Embedded Jitsi Meet Video */}
             <section className="bg-white rounded-2xl border border-[#E5E7EB] p-6 space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                 <div>
@@ -562,6 +609,9 @@ export function AssemblyView({
                   <h2 className="font-serif text-2xl font-semibold text-[#0F233A]">
                     {selectedAssembly.title}
                   </h2>
+                  <p className="text-xs text-slate-500 mt-1 font-mono">
+                    Sala Jitsi: {selectedAssembly.jitsiRoomName}
+                  </p>
                 </div>
 
                 {isAdmin && (
@@ -580,15 +630,16 @@ export function AssemblyView({
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-3 pt-2">
+              {/* Action Buttons */}
+              <div className="flex flex-wrap items-center gap-3">
                 <a
-                  href={selectedAssembly.zoomUrl}
+                  href={selectedMeetingUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0F233A] hover:bg-[#173454] text-white text-sm font-semibold transition-colors whitespace-nowrap"
                 >
                   <Video className="w-4 h-4" />
-                  Entrar na reunião pelo Zoom
+                  Abrir vídeo em tela cheia / nova aba
                   <ExternalLink className="w-3.5 h-3.5" />
                 </a>
 
@@ -600,6 +651,31 @@ export function AssemblyView({
                   <FileText className="w-4 h-4" />
                   Gerar Ata
                 </button>
+              </div>
+
+              {/* Embedded Jitsi Meet Video Container */}
+              <div className="space-y-2.5">
+                <div className="rounded-xl overflow-hidden border border-[#E5E7EB] bg-[#0F233A]">
+                  <iframe
+                    key={selectedAssembly.jitsiRoomName}
+                    src={selectedMeetingUrl}
+                    title={`Videoconferência Jitsi Meet — ${selectedAssembly.title}`}
+                    allow="camera; microphone; fullscreen; display-capture; autoplay"
+                    className="w-full h-[360px] sm:h-[420px] border-0 block"
+                  />
+                </div>
+                <p className="flex items-start gap-2 text-xs text-slate-500 bg-[#F8F9FA] border border-[#E5E7EB] rounded-xl px-3.5 py-2.5 leading-relaxed">
+                  <Info className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+                  <span>
+                    Você pode acompanhar a videoconferência acima enquanto
+                    registra sua presença e vota abaixo. Caso o navegador ou o
+                    servidor público restrinja o vídeo incorporado, clique em{' '}
+                    <strong className="text-[#0F233A]">
+                      &ldquo;Abrir vídeo em tela cheia / nova aba&rdquo;
+                    </strong>{' '}
+                    mantendo esta tela aberta para votação.
+                  </span>
+                </p>
               </div>
             </section>
 
@@ -661,14 +737,16 @@ export function AssemblyView({
               )}
             </section>
 
-            {/* Votação da Pauta */}
+            {/* Votação da Pauta (Rigorosamente 1 voto por unidade) */}
             <section className="bg-white rounded-2xl border border-[#E5E7EB] p-6 space-y-5">
               <div>
                 <h3 className="font-serif text-xl font-semibold text-[#0F233A]">
                   Votação da Pauta
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Regra: 1 voto por unidade vinculada.{' '}
+                  Regra estrita: <strong>1 voto por unidade</strong> em cada
+                  item de pauta (mesmo com múltiplos usuários cadastrados na
+                  unidade, apenas o primeiro voto é contabilizado).{' '}
                   {user.unitNumber ? (
                     <span className="font-semibold text-[#0F233A]">
                       Você vota pela Unidade {user.unitNumber}.
@@ -712,6 +790,22 @@ export function AssemblyView({
                         )}
                       </div>
 
+                      {/* Strict 1-vote-per-unit lock banner */}
+                      {unitVote && (
+                        <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
+                          <Lock className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                          <span>
+                            <strong>
+                              Unidade {unitVote.unitNumber} já votou
+                            </strong>{' '}
+                            nesta pauta — registrado por{' '}
+                            <strong>{unitVote.voterName}</strong> (
+                            {VOTE_LABELS[unitVote.choice]}). Apenas 1 voto por
+                            unidade é contabilizado.
+                          </span>
+                        </div>
+                      )}
+
                       {/* Vote buttons */}
                       <div className="flex flex-wrap items-center gap-2">
                         {(
@@ -739,6 +833,7 @@ export function AssemblyView({
                           const selected = unitVote?.choice === btn.choice;
                           const disabled =
                             !user.unitId ||
+                            Boolean(unitVote) ||
                             selectedAssembly.status === 'encerrada';
                           return (
                             <button
@@ -746,22 +841,16 @@ export function AssemblyView({
                               type="button"
                               disabled={disabled}
                               onClick={() => handleVote(item.id, btn.choice)}
-                              className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed ${
+                              className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap disabled:cursor-not-allowed ${
                                 selected
-                                  ? btn.activeCls
-                                  : 'bg-white text-slate-700 border-[#E5E7EB] hover:border-[#0F233A]'
+                                  ? `${btn.activeCls} disabled:opacity-100`
+                                  : 'bg-white text-slate-700 border-[#E5E7EB] hover:border-[#0F233A] disabled:opacity-45'
                               }`}
                             >
                               {btn.label}
                             </button>
                           );
                         })}
-
-                        {unitVote && (
-                          <span className="text-xs text-emerald-700 font-medium ml-1">
-                            Voto computado ({user.unitNumber})
-                          </span>
-                        )}
                       </div>
 
                       {/* Live tally bars */}

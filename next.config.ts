@@ -1,14 +1,33 @@
 import type { NextConfig } from 'next';
 
 const isProd = process.env.NODE_ENV === 'production';
-const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
+
+function normalizeBasePath(raw?: string): string {
+  if (!raw) return '';
+  let value = raw.trim();
+  if (!value) return '';
+
+  if (/^https?:\/\//i.test(value)) {
+    try {
+      value = new URL(value).pathname;
+    } catch {
+      return '';
+    }
+  }
+
+  value = value.replace(/\/+$/, '');
+  if (!value || value === '/') return '';
+  return value.startsWith('/') ? value : `/${value}`;
+}
+
+const normalizedBasePath = normalizeBasePath(process.env.NEXT_PUBLIC_BASE_PATH);
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   output: 'export',
   trailingSlash: true,
-  basePath: basePath || undefined,
-  assetPrefix: isProd ? basePath || './' : undefined,
+  basePath: isProd && normalizedBasePath ? normalizedBasePath : undefined,
+  assetPrefix: isProd ? normalizedBasePath || './' : undefined,
   eslint: {
     ignoreDuringBuilds: true,
   },

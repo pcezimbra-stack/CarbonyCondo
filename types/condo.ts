@@ -11,9 +11,16 @@ export type NavSection =
   | 'documentos'
   | 'perfil';
 
-export type ResidentLinkType = 'Proprietário' | 'Inquilino';
+export type ResidentLinkType = 'Proprietário' | 'Inquilino' | 'Morador';
 
 export type PaymentStatus = 'pago' | 'pendente' | 'atrasado';
+
+export type ChargeType =
+  | 'Taxa condominial'
+  | 'Taxa extra'
+  | 'Fundo de reserva'
+  | 'Rateio'
+  | 'Outros';
 
 export type TransactionType = 'receita' | 'despesa';
 
@@ -21,15 +28,20 @@ export type TransactionStatus = 'efetivado' | 'em_aberto';
 
 export type ExpenseCategory =
   | 'Luz'
+  | 'Água'
   | 'Manutenção'
   | 'Folha de pagamento'
-  | 'Água'
+  | 'Limpeza'
   | 'Outros';
 
 export type IncomeCategory =
+  | 'Taxa condominial'
   | 'Mensalidade'
+  | 'Fundo de reserva'
   | 'Fundo de Reserva'
+  | 'Taxa extra'
   | 'Taxa Extra'
+  | 'Rateio'
   | 'Multa / Juros'
   | 'Outros';
 
@@ -90,7 +102,17 @@ export interface SessionUser {
   role: Role;
   unitId: string | null;
   unitNumber: string | null;
+  residentId: string | null;
   residentLink: ResidentLinkType | null;
+}
+
+export interface UnitResident {
+  id: string;
+  name: string;
+  link: ResidentLinkType;
+  whatsapp: string;
+  contactEmail: string;
+  accessEmail: string;
 }
 
 export interface Unit {
@@ -98,11 +120,7 @@ export interface Unit {
   number: string; // e.g. '101-A'
   block: 'A' | 'B';
   floor: number; // 1, 2, 3
-  residentName: string;
-  residentLink: ResidentLinkType;
-  whatsapp: string;
-  contactEmail: string;
-  accessEmail: string;
+  residents: UnitResident[];
   notes: string;
 }
 
@@ -110,6 +128,11 @@ export interface MonthlyFee {
   id: string;
   unitId: string;
   month: string; // YYYY-MM e.g. '2026-12'
+  chargeType: ChargeType;
+  description?: string;
+  installmentNumber?: number;
+  installmentTotal?: number;
+  seriesId?: string;
   amount: number;
   dueDate: string; // YYYY-MM-DD
   status: PaymentStatus;
@@ -128,6 +151,18 @@ export interface Transaction {
   status: TransactionStatus;
   unitId?: string;
   notes?: string;
+}
+
+export interface BudgetCategoryItem {
+  id: string;
+  type: 'receita' | 'despesa';
+  category: string;
+  monthlyPlanned: number;
+}
+
+export interface AnnualBudget {
+  year: number;
+  items: BudgetCategoryItem[];
 }
 
 export interface Notice {
@@ -187,7 +222,7 @@ export interface Assembly {
   id: string;
   condoName: string;
   title: string;
-  zoomUrl: string;
+  jitsiRoomName: string;
   dateTime: string; // ISO string YYYY-MM-DDTHH:mm
   status: AssemblyStatus;
   agendaItems: AssemblyAgendaItem[];
@@ -207,18 +242,19 @@ export interface CondoDocument {
   date: string; // YYYY-MM-DD
   description?: string;
   file?: StoredFile;
-  textContent?: string; // For generated assembly minutes or inline text docs
+  textContent?: string;
   createdBy: string;
 }
 
 export interface CondoState {
   version: number;
-  openingBalance: number; // Saldo acumulado anterior aos lançamentos registrados
+  openingBalance: number;
   units: Unit[];
   adminMembers: AdminMember[];
   registeredUsers: RegisteredUser[];
   monthlyFees: MonthlyFee[];
   transactions: Transaction[];
+  annualBudgets: AnnualBudget[];
   notices: Notice[];
   tickets: Ticket[];
   assemblies: Assembly[];

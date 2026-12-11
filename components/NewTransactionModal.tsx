@@ -10,12 +10,13 @@ import type {
   TransactionType,
   Unit,
 } from '../types/condo';
-import { EXPENSE_CATEGORIES } from '../lib/condoLogic';
+import { EXPENSE_CATEGORIES, getUnitPrimaryName } from '../lib/condoLogic';
 
 const INCOME_CATEGORIES: IncomeCategory[] = [
-  'Mensalidade',
-  'Fundo de Reserva',
-  'Taxa Extra',
+  'Taxa condominial',
+  'Fundo de reserva',
+  'Taxa extra',
+  'Rateio',
   'Multa / Juros',
   'Outros',
 ];
@@ -49,7 +50,7 @@ export function NewTransactionModal({
 
   const handleTypeChange = (nextType: TransactionType) => {
     setType(nextType);
-    setCategory(nextType === 'despesa' ? 'Manutenção' : 'Taxa Extra');
+    setCategory(nextType === 'despesa' ? 'Manutenção' : 'Taxa extra');
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -273,7 +274,7 @@ export function NewTransactionModal({
             {units.map((u) => (
               <option key={u.id} value={u.id}>
                 Unidade {u.number}
-                {u.residentName ? ` — ${u.residentName}` : ''}
+                {u.residents.length > 0 ? ` — ${getUnitPrimaryName(u)}` : ''}
               </option>
             ))}
           </select>

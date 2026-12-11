@@ -1,7 +1,9 @@
 import type {
   AdminMember,
+  AnnualBudget,
   Assembly,
   AssemblyVote,
+  ChargeType,
   ExpenseCategory,
   MonthlyFee,
   Role,
@@ -9,8 +11,15 @@ import type {
   Ticket,
   Transaction,
   Unit,
+  UnitResident,
   VoteChoice,
 } from '../types/condo';
+
+/**
+ * Domínio configurável do servidor Jitsi Meet.
+ * Basta alterar esta constante para migrar futuramente para JaaS (8x8) ou servidor próprio.
+ */
+export const JITSI_MEET_DOMAIN = 'meet.jit.si';
 
 const MONTHS_PT = [
   'Janeiro',
@@ -37,21 +46,56 @@ const WEEKDAYS_PT = [
   'Sábado',
 ];
 
+export const CHARGE_TYPES: ChargeType[] = [
+  'Taxa condominial',
+  'Taxa extra',
+  'Fundo de reserva',
+  'Rateio',
+  'Outros',
+];
+
 export const EXPENSE_CATEGORIES: ExpenseCategory[] = [
   'Luz',
+  'Água',
   'Manutenção',
   'Folha de pagamento',
-  'Água',
+  'Limpeza',
   'Outros',
 ];
 
 export const EXPENSE_CATEGORY_COLORS: Record<ExpenseCategory, string> = {
   Luz: '#0F233A',
+  Água: '#3B82A6',
   Manutenção: '#2B5B84',
   'Folha de pagamento': '#4A7C59',
-  Água: '#3B82A6',
+  Limpeza: '#6366F1',
   Outros: '#94A3B8',
 };
+
+export function sanitizeJitsiRoomName(input: string): string {
+  return input
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, 64);
+}
+
+export function generateJitsiRoomName(year: number = 2026): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let suffix = '';
+  for (let i = 0; i < 4; i += 1) {
+    suffix += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return `CondominioPedroIeII-${year}-${suffix}`;
+}
+
+export function getJitsiMeetUrl(
+  roomName: string,
+  domain: string = JITSI_MEET_DOMAIN
+): string {
+  const safeRoom = sanitizeJitsiRoomName(roomName) || 'CondominioPedroIeII';
+  return `https://${domain}/${safeRoom}`;
+}
 
 export function formatCurrency(value: number): string {
   return new Intl.NumberFormat('pt-BR', {
@@ -76,6 +120,15 @@ export function shiftMonthKey(monthKey: string, deltaMonths: number): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
   return `${y}-${m}`;
+}
+
+export function buildClampedDueDate(monthKey: string, dueDay: number): string {
+  const [yearStr, monthStr] = monthKey.split('-');
+  const year = Number(yearStr);
+  const month = Number(monthStr);
+  const lastDay = new Date(year, month, 0).getDate();
+  const safeDay = Math.min(Math.max(1, Math.floor(dueDay)), lastDay);
+  return `${yearStr}-${monthStr}-${String(safeDay).padStart(2, '0')}`;
 }
 
 export function formatShortDate(isoDate: string): string {
@@ -120,10 +173,42 @@ export function canManageCondo(role: Role): boolean {
   return role === 'suporte' || role === 'sindico';
 }
 
+export function getUnitPrimaryName(unit?: Unit | null): string {
+  if (!unit || !unit.residents || unit.residents.length === 0) {
+    return 'Sem morador cadastrado';
+  }
+  if (unit.residents.length === 1) {
+    return unit.residents[0].name;
+  }
+  return `${unit.residents[0].name} (+${unit.residents.length - 1})`;
+}
+
+export function getUnitAllNames(unit?: Unit | null): string {
+  if (!unit || !unit.residents || unit.residents.length === 0) {
+    return 'Sem morador cadastrado';
+  }
+  return unit.residents.map((r) => r.name).join(', ');
+}
+
+export function getUnitResidentEmails(units: Unit[]): string[] {
+  const emails = new Set<string>();
+  for (const u of units) {
+    for (const r of u.residents || []) {
+      if (r.contactEmail && r.contactEmail.includes('@')) {
+        emails.add(r.contactEmail.trim().toLowerCase());
+      }
+      if (r.accessEmail && r.accessEmail.includes('@')) {
+        emails.add(r.accessEmail.trim().toLowerCase());
+      }
+    }
+  }
+  return Array.from(emails);
+}
+
 /**
- * Decouples Role from Linked Unit completely:
+ * Decouples Role from Linked Unit completely and supports multiple users per unit:
  * - Role comes from adminMembers (suporte or sindico), otherwise defaults to morador.
- * - Linked Unit comes from matching accessEmail in units, regardless of admin role.
+ * - Linked Unit & Resident come from matching accessEmail inside unit.residents[].
  */
 export function resolveUserProfile(
   email: string,
@@ -135,25 +220,37 @@ export function resolveUserProfile(
   const admin = adminMembers.find(
     (m) => m.email.trim().toLowerCase() === normalized
   );
-  const linkedUnit = units.find(
-    (u) => u.accessEmail.trim().toLowerCase() === normalized
-  );
+
+  let linkedUnit: Unit | undefined;
+  let linkedResident: UnitResident | undefined;
+
+  for (const unit of units) {
+    const match = (unit.residents || []).find(
+      (r) => r.accessEmail.trim().toLowerCase() === normalized
+    );
+    if (match) {
+      linkedUnit = unit;
+      linkedResident = match;
+      break;
+    }
+  }
 
   const role: Role = admin ? admin.role : 'morador';
   const resolvedName =
     admin?.name ||
-    (linkedUnit && linkedUnit.residentName ? linkedUnit.residentName : '') ||
+    linkedResident?.name ||
     fallbackName ||
     email.split('@')[0];
 
   return {
-    id: admin?.id || linkedUnit?.id || `usr-${normalized}`,
+    id: admin?.id || linkedResident?.id || `usr-${normalized}`,
     name: resolvedName,
     email: normalized,
     role,
     unitId: linkedUnit ? linkedUnit.id : null,
     unitNumber: linkedUnit ? linkedUnit.number : null,
-    residentLink: linkedUnit ? linkedUnit.residentLink : null,
+    residentId: linkedResident ? linkedResident.id : null,
+    residentLink: linkedResident ? linkedResident.link : null,
   };
 }
 
@@ -161,6 +258,24 @@ export function canViewTicketPhoto(user: SessionUser, ticket: Ticket): boolean {
   if (!ticket.photo) return false;
   if (canManageCondo(user.role)) return true;
   return ticket.authorEmail.trim().toLowerCase() === user.email.trim().toLowerCase();
+}
+
+export function formatChargeTitle(fee: MonthlyFee): string {
+  const type = fee.chargeType || 'Taxa condominial';
+  const desc = fee.description?.trim();
+  const hasInstallment =
+    fee.installmentTotal &&
+    fee.installmentTotal > 1 &&
+    fee.installmentNumber;
+
+  const base = desc && desc.toLowerCase() !== type.toLowerCase()
+    ? `${type} · ${desc}`
+    : type;
+
+  if (hasInstallment) {
+    return `${base} (${fee.installmentNumber}/${fee.installmentTotal})`;
+  }
+  return base;
 }
 
 export interface MonthlyFeeStats {
@@ -173,11 +288,16 @@ export interface MonthlyFeeStats {
   overdueAmount: number;
 }
 
+/**
+ * Counts condo monthly dues status across units (focusing on Taxa condominial for X/12 indicator).
+ */
 export function calculateMonthlyFeeStats(
   fees: MonthlyFee[],
   month: string
 ): MonthlyFeeStats {
-  const monthFees = fees.filter((f) => f.month === month);
+  const monthFees = fees.filter(
+    (f) => f.month === month && (f.chargeType || 'Taxa condominial') === 'Taxa condominial'
+  );
   let paidCount = 0;
   let pendingCount = 0;
   let overdueCount = 0;
@@ -210,12 +330,12 @@ export function calculateMonthlyFeeStats(
 }
 
 export interface FinancialSummary {
-  monthIncome: number; // Entradas recebidas no mês (mensalidades pagas + receitas efetivadas)
-  monthExpenses: number; // Saídas pagas no mês (despesas efetivadas)
-  monthResult: number; // Entradas - Saídas
-  cashBalance: number; // Saldo em caixa acumulado até o fim do mês selecionado
-  pendingIncome: number; // Receitas a receber + mensalidades pendentes/atrasadas do mês
-  pendingExpenses: number; // Despesas a pagar no mês
+  monthIncome: number;
+  monthExpenses: number;
+  monthResult: number;
+  cashBalance: number;
+  pendingIncome: number;
+  pendingExpenses: number;
 }
 
 export function calculateMonthSummary(
@@ -253,7 +373,6 @@ export function calculateMonthSummary(
   const monthIncome = paidFeesMonth + extraIncomeMonth;
   const monthResult = monthIncome - monthExpenses;
 
-  // Cumulative cash balance up to and including `month`
   const cumulativePaidFees = fees
     .filter((f) => f.month <= month && f.status === 'pago')
     .reduce((sum, f) => sum + f.amount, 0);
@@ -328,20 +447,22 @@ export function calculateIncomeByCategory(
   transactions: Transaction[],
   month: string
 ): CategoryBreakdownItem[] {
-  const paidFees = fees
-    .filter((f) => f.month === month && f.status === 'pago')
-    .reduce((sum, f) => sum + f.amount, 0);
+  const paidFees = fees.filter(
+    (f) => f.month === month && f.status === 'pago'
+  );
 
   const incomeTx = transactions.filter(
     (t) => t.month === month && t.type === 'receita' && t.status === 'efetivado'
   );
 
   const map = new Map<string, number>();
-  if (paidFees > 0) {
-    map.set('Mensalidades', paidFees);
+  for (const fee of paidFees) {
+    const label = fee.chargeType || 'Taxa condominial';
+    map.set(label, (map.get(label) || 0) + fee.amount);
   }
+
   for (const tx of incomeTx) {
-    const cat = tx.category === 'Mensalidade' ? 'Mensalidades' : tx.category;
+    const cat = normalizeBudgetCategoryName(tx.category, 'receita');
     map.set(cat, (map.get(cat) || 0) + tx.amount);
   }
 
@@ -358,31 +479,215 @@ export function calculateIncomeByCategory(
     .sort((a, b) => b.amount - a.amount);
 }
 
-export function generateMissingMonthlyFees(
-  units: Unit[],
-  existingFees: MonthlyFee[],
-  month: string,
-  amount: number,
-  dueDate: string
-): MonthlyFee[] {
-  const existingUnitIds = new Set(
-    existingFees.filter((f) => f.month === month).map((f) => f.unitId)
-  );
+export interface GenerateChargesInput {
+  chargeType: ChargeType;
+  description: string;
+  amountPerInstallment: number;
+  installments: number; // 1..24
+  startMonth: string; // YYYY-MM
+  dueDay: number; // 1..31
+  targetUnitIds: string[];
+}
 
+export function generateChargesBatch(
+  existingFees: MonthlyFee[],
+  input: GenerateChargesInput,
+  seriesIdSeed: string = `chg-${Date.now()}`
+): MonthlyFee[] {
+  const safeInstallments = Math.min(Math.max(1, Math.floor(input.installments)), 24);
   const created: MonthlyFee[] = [];
-  for (const unit of units) {
-    if (!existingUnitIds.has(unit.id)) {
+
+  for (let i = 0; i < safeInstallments; i += 1) {
+    const targetMonth = shiftMonthKey(input.startMonth, i);
+    const dueDate = buildClampedDueDate(targetMonth, input.dueDay);
+
+    for (const unitId of input.targetUnitIds) {
+      // Prevent duplicating regular Taxa condominial for the same unit & month
+      if (input.chargeType === 'Taxa condominial') {
+        const alreadyHasCondoFee = existingFees.some(
+          (f) =>
+            f.unitId === unitId &&
+            f.month === targetMonth &&
+            (f.chargeType || 'Taxa condominial') === 'Taxa condominial'
+        );
+        if (alreadyHasCondoFee) continue;
+      }
+
       created.push({
-        id: `fee-${month}-${unit.id}`,
-        unitId: unit.id,
-        month,
-        amount,
+        id: `${seriesIdSeed}-${targetMonth}-${unitId}-${i + 1}`,
+        unitId,
+        month: targetMonth,
+        chargeType: input.chargeType,
+        description: input.description.trim() || input.chargeType,
+        installmentNumber: safeInstallments > 1 ? i + 1 : 1,
+        installmentTotal: safeInstallments,
+        seriesId: seriesIdSeed,
+        amount: Math.round(input.amountPerInstallment * 100) / 100,
         dueDate,
         status: 'pendente',
       });
     }
   }
+
   return created;
+}
+
+export function normalizeBudgetCategoryName(
+  raw: string,
+  type: 'receita' | 'despesa'
+): string {
+  const lower = raw.trim().toLowerCase();
+  if (type === 'receita') {
+    if (lower === 'mensalidade' || lower === 'mensalidades' || lower === 'taxa condominial') {
+      return 'Taxa condominial';
+    }
+    if (lower === 'fundo de reserva') {
+      return 'Fundo de reserva';
+    }
+    return 'Outros';
+  }
+  if (lower === 'luz') return 'Luz';
+  if (lower === 'água' || lower === 'agua') return 'Água';
+  if (lower === 'manutenção' || lower === 'manutencao') return 'Manutenção';
+  if (lower === 'folha de pagamento') return 'Folha de pagamento';
+  if (lower === 'limpeza') return 'Limpeza';
+  return 'Outros';
+}
+
+export interface BudgetRowComparison {
+  id: string;
+  type: 'receita' | 'despesa';
+  category: string;
+  monthlyPlanned: number;
+  annualPlanned: number;
+  actual: number;
+  difference: number;
+  percentExecuted: number;
+  tone: 'green' | 'amber' | 'red';
+}
+
+export interface AnnualBudgetComparison {
+  year: number;
+  incomeRows: BudgetRowComparison[];
+  expenseRows: BudgetRowComparison[];
+  totalPlannedExpenses: number;
+  totalActualExpenses: number;
+  availableBudget: number;
+  expenseExecutionPct: number;
+  totalPlannedIncome: number;
+  totalActualIncome: number;
+  incomeExecutionPct: number;
+}
+
+export function calculateAnnualBudgetComparison(
+  budget: AnnualBudget,
+  fees: MonthlyFee[],
+  transactions: Transaction[]
+): AnnualBudgetComparison {
+  const yearPrefix = `${budget.year}-`;
+
+  const actualIncomeByCat = new Map<string, number>();
+  const actualExpenseByCat = new Map<string, number>();
+
+  for (const fee of fees) {
+    if (fee.status === 'pago' && fee.month.startsWith(yearPrefix)) {
+      const cat = normalizeBudgetCategoryName(
+        fee.chargeType || 'Taxa condominial',
+        'receita'
+      );
+      actualIncomeByCat.set(cat, (actualIncomeByCat.get(cat) || 0) + fee.amount);
+    }
+  }
+
+  for (const tx of transactions) {
+    if (tx.status !== 'efetivado' || !tx.month.startsWith(yearPrefix)) continue;
+    if (tx.type === 'receita') {
+      const cat = normalizeBudgetCategoryName(tx.category, 'receita');
+      actualIncomeByCat.set(cat, (actualIncomeByCat.get(cat) || 0) + tx.amount);
+    } else {
+      const cat = normalizeBudgetCategoryName(tx.category, 'despesa');
+      actualExpenseByCat.set(cat, (actualExpenseByCat.get(cat) || 0) + tx.amount);
+    }
+  }
+
+  const buildRow = (
+    item: AnnualBudget['items'][number],
+    actualMap: Map<string, number>
+  ): BudgetRowComparison => {
+    const annualPlanned = Math.round(item.monthlyPlanned * 12 * 100) / 100;
+    const actual = Math.round((actualMap.get(item.category) || 0) * 100) / 100;
+    const percentExecuted =
+      annualPlanned > 0
+        ? Math.round((actual / annualPlanned) * 1000) / 10
+        : actual > 0
+          ? 100
+          : 0;
+
+    let tone: 'green' | 'amber' | 'red' = 'green';
+    if (item.type === 'despesa') {
+      if (percentExecuted > 100) tone = 'red';
+      else if (percentExecuted > 85) tone = 'amber';
+      else tone = 'green';
+    } else {
+      // For income, green when healthy, amber when near/exceeded target differently, keep clean consistent rule
+      if (percentExecuted > 100) tone = 'green';
+      else if (percentExecuted >= 85) tone = 'green';
+      else tone = 'amber';
+    }
+
+    return {
+      id: item.id,
+      type: item.type,
+      category: item.category,
+      monthlyPlanned: item.monthlyPlanned,
+      annualPlanned,
+      actual,
+      difference: Math.round((annualPlanned - actual) * 100) / 100,
+      percentExecuted,
+      tone,
+    };
+  };
+
+  const incomeRows = budget.items
+    .filter((i) => i.type === 'receita')
+    .map((i) => buildRow(i, actualIncomeByCat));
+
+  const expenseRows = budget.items
+    .filter((i) => i.type === 'despesa')
+    .map((i) => buildRow(i, actualExpenseByCat));
+
+  const totalPlannedExpenses =
+    Math.round(expenseRows.reduce((s, r) => s + r.annualPlanned, 0) * 100) / 100;
+  const totalActualExpenses =
+    Math.round(expenseRows.reduce((s, r) => s + r.actual, 0) * 100) / 100;
+  const availableBudget =
+    Math.round((totalPlannedExpenses - totalActualExpenses) * 100) / 100;
+  const expenseExecutionPct =
+    totalPlannedExpenses > 0
+      ? Math.round((totalActualExpenses / totalPlannedExpenses) * 1000) / 10
+      : 0;
+
+  const totalPlannedIncome =
+    Math.round(incomeRows.reduce((s, r) => s + r.annualPlanned, 0) * 100) / 100;
+  const totalActualIncome =
+    Math.round(incomeRows.reduce((s, r) => s + r.actual, 0) * 100) / 100;
+  const incomeExecutionPct =
+    totalPlannedIncome > 0
+      ? Math.round((totalActualIncome / totalPlannedIncome) * 1000) / 10
+      : 0;
+
+  return {
+    year: budget.year,
+    incomeRows,
+    expenseRows,
+    totalPlannedExpenses,
+    totalActualExpenses,
+    availableBudget,
+    expenseExecutionPct,
+    totalPlannedIncome,
+    totalActualIncome,
+    incomeExecutionPct,
+  };
 }
 
 export function registerAttendancePure(
@@ -420,6 +725,11 @@ export function registerAttendancePure(
   };
 }
 
+/**
+ * Strictly enforces 1 vote per unit per agenda item.
+ * Once a unit has cast its vote on an agenda item, subsequent users from the same unit
+ * cannot cast a second vote or overwrite the first recorded vote.
+ */
 export function castVotePure(
   assembly: Assembly,
   agendaItemId: string,
@@ -444,9 +754,17 @@ export function castVotePure(
     };
   }
 
-  const existingIdx = assembly.votes.findIndex(
+  const existingVote = assembly.votes.find(
     (v) => v.agendaItemId === agendaItemId && v.unitId === user.unitId
   );
+
+  if (existingVote) {
+    return {
+      assembly,
+      ok: false,
+      reason: `A Unidade ${user.unitNumber} já votou nesta pauta (registrado por ${existingVote.voterName}). Regra: 1 voto por unidade.`,
+    };
+  }
 
   const voteRecord: AssemblyVote = {
     agendaItemId,
@@ -458,18 +776,11 @@ export function castVotePure(
     votedAt: timestampIso,
   };
 
-  const nextVotes = [...assembly.votes];
-  if (existingIdx >= 0) {
-    nextVotes[existingIdx] = voteRecord;
-  } else {
-    nextVotes.push(voteRecord);
-  }
-
   return {
     ok: true,
     assembly: {
       ...assembly,
-      votes: nextVotes,
+      votes: [...assembly.votes, voteRecord],
     },
   };
 }
@@ -515,7 +826,9 @@ export function generateAssemblyMinutesText(
   lines.push(`ATA DE ASSEMBLEIA — ${assembly.condoName.toUpperCase()}`);
   lines.push(`Título: ${assembly.title}`);
   lines.push(`Data e horário: ${formatDateTimePtBr(assembly.dateTime)}`);
-  lines.push(`Modalidade: Reunião Online via Zoom (${assembly.zoomUrl})`);
+  lines.push(
+    `Modalidade: Reunião Online via Jitsi Meet (${getJitsiMeetUrl(assembly.jitsiRoomName)})`
+  );
   lines.push('');
   lines.push('1. LISTA DE PRESENÇA');
   if (assembly.attendances.length === 0) {
